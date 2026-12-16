@@ -21,6 +21,6 @@ test("dashboard lists the tools", () => {
 });
 
 test("unbuilt pages say which stage delivers them", () => {
-  renderAt("/designer");
-  expect(screen.getByText(/stage 5/i)).toBeInTheDocument();
+  renderAt("/verilog");
+  expect(screen.getByText(/stage 4/i)).toBeInTheDocument();
 });
