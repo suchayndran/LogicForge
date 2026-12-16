@@ -14,7 +14,7 @@ export default function Dashboard() {
       <div className="mt-4"><ApiStatus /></div>
 
       <ul className="mt-10 divide-y divide-ink-700 border-y border-ink-700">
-        {tools.map(({ path, label, icon: Icon, summary, stage }) => (
+        {tools.map(({ path, label, icon: Icon, summary, stage, ready }) => (
           <li key={path}>
             <Link to={path} className="flex items-center gap-4 px-2 py-4 hover:bg-ink-900">
               <Icon size={20} className="text-signal" aria-hidden />
@@ -22,7 +22,7 @@ export default function Dashboard() {
                 <span className="block font-medium">{label}</span>
                 <span className="block text-sm text-ink-300">{summary}</span>
               </span>
-              <span className="text-xs text-ink-500">Arrives in stage {stage}</span>
+              <span className="text-xs text-ink-500">{ready ? "Ready" : `Arrives in stage ${stage}`}</span>
             </Link>
           </li>
         ))}
