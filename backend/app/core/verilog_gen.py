@@ -1,5 +1,6 @@
 """Verilog generation from LF-IR: a synthesizable combinational module."""
 from app.core.evaluate import require_valid
+from app.core.flatten import flatten
 from app.core.ir import Circuit, GateType, Node
 from app.core.verilog_names import NameMap
 
@@ -25,6 +26,7 @@ def gate_expression(node: Node, names: NameMap) -> str:
 def generate_verilog(circuit: Circuit) -> str:
     """Return the module source. Raises CircuitError if the circuit is invalid."""
     require_valid(circuit)
+    circuit = flatten(circuit)[0]
     names = NameMap(circuit)
 
     ports = [f"    input {names.inputs[n]}" for n in circuit.inputs]
@@ -40,7 +42,10 @@ def generate_verilog(circuit: Circuit) -> str:
     if circuit.nodes:
         lines += [f"    wire {names.gates[n.id]};" for n in circuit.nodes]
         lines.append("")
-        lines += [f"    assign {names.gates[n.id]} = {gate_expression(n, names)};" for n in circuit.nodes]
+        for n in circuit.nodes:
+            if n.label:  # e.g. which chip gate this came from
+                lines.append("    // " + " ".join(n.label.split()))
+            lines.append(f"    assign {names.gates[n.id]} = {gate_expression(n, names)};")
         lines.append("")
     lines += [f"    assign {names.outputs[o.name]} = {names.signal(o.source)};" for o in circuit.outputs]  # type: ignore[arg-type]
     lines += ["", "endmodule", ""]
