@@ -2,7 +2,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import circuit, hdl, health, parse
+from app.api import circuit, hdl, health, ic, parse
 from app.config import APP_NAME, APP_VERSION, CORS_ORIGINS
 
 app = FastAPI(title=f"{APP_NAME} API", version=APP_VERSION)
@@ -18,3 +18,4 @@ app.include_router(health.router)
 app.include_router(circuit.router)
 app.include_router(parse.router)
 app.include_router(hdl.router)
+app.include_router(ic.router)
