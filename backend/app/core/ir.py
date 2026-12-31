@@ -38,11 +38,24 @@ class Output(BaseModel):
     source: str | None  # None means 'not connected yet'
 
 
+class IcInstance(BaseModel):
+    """A placed chip (for example a 7400). It is expanded into gates before use.
+
+    `inputs` maps an input pin number (as text, e.g. "1") to the signal wired to it, or
+    None if nothing is wired. Each gate's output pin drives a signal named
+    "<id>_<output pin name>", for example "U1_1Y".
+    """
+    id: str = Field(min_length=1)
+    part: str
+    inputs: dict[str, str | None] = {}
+
+
 class Circuit(BaseModel):
     name: str = "logicforge"
     inputs: list[str]
     outputs: list[Output]
     nodes: list[Node] = []
+    ics: list[IcInstance] = []
 
 
 class Issue(BaseModel):
