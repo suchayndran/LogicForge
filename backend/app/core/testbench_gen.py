@@ -3,6 +3,7 @@
 Expected outputs come from the Python truth table (a separate code path from the
 generated Verilog), so the simulator compares two independently produced results.
 """
+from app.core.flatten import flatten
 from app.core.ir import Circuit
 from app.core.truth_table import generate_truth_table
 from app.core.verilog_names import NameMap
@@ -13,6 +14,7 @@ MAX_TESTBENCH_INPUTS = 16
 
 def generate_testbench(circuit: Circuit) -> str:
     table = generate_truth_table(circuit)  # also validates the circuit
+    circuit = flatten(circuit)[0]
     n_in, n_out = len(circuit.inputs), len(circuit.outputs)
     if n_in > MAX_TESTBENCH_INPUTS:
         raise ValueError(
