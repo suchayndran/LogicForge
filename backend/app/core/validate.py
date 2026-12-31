@@ -1,6 +1,7 @@
 """Validation of an LF-IR circuit. Returns every problem found, not just the first."""
 import networkx as nx
 
+from app.core.flatten import flatten
 from app.core.ir import Circuit, Issue, SINGLE_INPUT_GATES
 
 
@@ -17,7 +18,7 @@ def build_graph(circuit: Circuit) -> nx.DiGraph:
 
 
 def validate_circuit(circuit: Circuit) -> list[Issue]:
-    issues: list[Issue] = []
+    circuit, issues = flatten(circuit)  # placed chips become ordinary gates first
 
     # Names must be unique across inputs and gate ids, because they share one namespace.
     seen: set[str] = set()
