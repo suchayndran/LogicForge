@@ -4,6 +4,7 @@ from itertools import product
 from pydantic import BaseModel
 
 from app.core.evaluate import evaluate_circuit, evaluation_order, require_valid
+from app.core.flatten import flatten
 from app.core.ir import Circuit
 
 # 2**20 rows is about a million evaluations; beyond that we refuse rather than truncate.
@@ -24,6 +25,7 @@ class TruthTable(BaseModel):
 def generate_truth_table(circuit: Circuit) -> TruthTable:
     """Rows are in binary counting order; the first input is the most significant bit."""
     require_valid(circuit)
+    circuit = flatten(circuit)[0]
     if len(circuit.inputs) > MAX_INPUTS:
         raise ValueError(
             f"{len(circuit.inputs)} inputs would need 2^{len(circuit.inputs)} rows; "
