@@ -3,11 +3,12 @@ import type { Edge, Node } from "@xyflow/react";
 import type { Circuit, GateName, Issue } from "../api";
 
 export type LfData = {
-  kind: "input" | "output" | "gate";
+  kind: "input" | "output" | "gate" | "ic";
   label: string;
   gate?: GateName;
   inputCount?: number;
   value?: boolean; // only for input nodes
+  part?: string; // only for chips, e.g. "7400"
 };
 export type LfNode = Node<LfData>;
 
@@ -20,7 +21,11 @@ export const isSingleInput = (g?: GateName) => g === "NOT" || g === "BUFFER";
 export const MIN_INPUTS = 2;
 export const MAX_INPUTS = 8;
 
-export type PaletteSpec = { kind: "input" } | { kind: "output" } | { kind: "gate"; gate: GateName };
+export type PaletteSpec =
+  | { kind: "input" }
+  | { kind: "output" }
+  | { kind: "gate"; gate: GateName }
+  | { kind: "ic"; part: string };
 
 const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -33,16 +38,21 @@ export function sortedByPosition(nodes: LfNode[], kind: LfData["kind"]): LfNode[
 
 export const gateSignal = (id: string) => `gate_${id}`;
 
+/** Chip output pins use handle ids like "out-1Y"; the signal they drive is "<chip>_1Y". */
+const chipSignal = (label: string, handle: string) => `${label.trim()}_${handle.replace(/^out-/, "")}`;
+
 export function flowToCircuit(nodes: LfNode[], edges: Edge[]): Circuit {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const signalOf = (nodeId: string): string | null => {
-    const n = byId.get(nodeId);
+  const signalOf = (edge: Edge): string | null => {
+    const n = byId.get(edge.source);
     if (!n) return null;
-    return n.data.kind === "gate" ? gateSignal(n.id) : n.data.label.trim();
+    if (n.data.kind === "gate") return gateSignal(n.id);
+    if (n.data.kind === "ic") return edge.sourceHandle ? chipSignal(n.data.label, edge.sourceHandle) : null;
+    return n.data.label.trim();
   };
   const feeding = (targetId: string, handle: string): string | null => {
     const edge = edges.find((e) => e.target === targetId && e.targetHandle === handle);
-    return edge ? signalOf(edge.source) : null;
+    return edge ? signalOf(edge) : null;
   };
 
   return {
@@ -59,18 +69,25 @@ export function flowToCircuit(nodes: LfNode[], edges: Edge[]): Circuit {
         type: n.data.gate as GateName,
         inputs: Array.from({ length: n.data.inputCount ?? 2 }, (_, i) => feeding(n.id, `in-${i}`)),
       })),
+    ics: sortedByPosition(nodes, "ic").map((n) => {
+      const pins: Record<string, string | null> = {};
+      for (const e of edges) {
+        if (e.target === n.id && e.targetHandle?.startsWith("in-")) pins[e.targetHandle.slice(3)] = signalOf(e);
+      }
+      return { id: n.data.label.trim(), part: n.data.part ?? "", inputs: pins };
+    }),
   };
 }
 
 /** Names the backend does not check but Verilog needs to be sensible. */
 export function nameIssues(circuit: Circuit): Issue[] {
-  const names = [...circuit.inputs, ...circuit.outputs.map((o) => o.name)];
+  const names = [...circuit.inputs, ...circuit.outputs.map((o) => o.name), ...circuit.ics.map((c) => c.id)];
   return names
     .filter((n) => !NAME_PATTERN.test(n))
     .map((n) => ({
       code: "bad_name",
       message: n === ""
-        ? "An input or output has no name."
+        ? "An input, output or chip has no name."
         : `The name '${n}' is not allowed. Use letters, digits and underscores, starting with a letter.`,
     }));
 }
@@ -95,23 +112,32 @@ export function freshId(nodes: LfNode[]): string {
   return `n${Math.max(0, ...used) + 1}`;
 }
 
-function nextName(existing: LfNode[], kind: LfData["kind"], candidates: string[], fallback: string): string {
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWX".split("");
+const NAME_POOLS: Record<"input" | "output" | "ic", { names: string[]; fallback: string }> = {
+  input: { names: LETTERS, fallback: "IN" },
+  output: { names: ["Y", "Z", "W", "V"], fallback: "OUT" },
+  ic: { names: Array.from({ length: 20 }, (_, i) => `U${i + 1}`), fallback: "CHIP" },
+};
+
+function nextName(existing: LfNode[], kind: "input" | "output" | "ic"): string {
   const taken = new Set(existing.filter((n) => n.data.kind === kind).map((n) => n.data.label));
-  const free = candidates.find((c) => !taken.has(c));
+  const pool = NAME_POOLS[kind];
+  const free = pool.names.find((c) => !taken.has(c));
   if (free) return free;
   let i = 1;
-  while (taken.has(`${fallback}${i}`)) i++;
-  return `${fallback}${i}`;
+  while (taken.has(`${pool.fallback}${i}`)) i++;
+  return `${pool.fallback}${i}`;
 }
-
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWX".split("");
 
 export function makeNode(id: string, spec: PaletteSpec, position: { x: number; y: number }, existing: LfNode[]): LfNode {
   if (spec.kind === "input") {
-    return { id, type: "input", position, data: { kind: "input", label: nextName(existing, "input", LETTERS, "IN"), value: false } };
+    return { id, type: "input", position, data: { kind: "input", label: nextName(existing, "input"), value: false } };
   }
   if (spec.kind === "output") {
-    return { id, type: "output", position, data: { kind: "output", label: nextName(existing, "output", ["Y", "Z", "W", "V"], "OUT") } };
+    return { id, type: "output", position, data: { kind: "output", label: nextName(existing, "output") } };
+  }
+  if (spec.kind === "ic") {
+    return { id, type: "ic", position, data: { kind: "ic", label: nextName(existing, "ic"), part: spec.part } };
   }
   return {
     id, type: "gate", position,
@@ -134,10 +160,7 @@ export function duplicateSelection(nodes: LfNode[], edges: Edge[]): { nodes: LfN
       position: { x: n.position.x + 40, y: n.position.y + 40 },
       data: { ...n.data },
     };
-    if (n.data.kind !== "gate") {
-      const candidates = n.data.kind === "input" ? LETTERS : ["Y", "Z", "W", "V"];
-      copy.data.label = nextName(working, n.data.kind, candidates, n.data.kind === "input" ? "IN" : "OUT");
-    }
+    if (n.data.kind !== "gate") copy.data.label = nextName(working, n.data.kind);
     copies.push(copy);
     working = [...working, copy];
   }
