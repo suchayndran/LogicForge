@@ -22,7 +22,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: "/truth-table", label: "Truth Table", icon: Table2, stage: 2, summary: "Every input combination and the outputs it produces." },
   { path: "/verilog", label: "Verilog Editor", icon: FileCode2, stage: 4, summary: "Generated Verilog and testbench, ready to download." },
   { path: "/simulation", label: "Simulation", icon: Activity, stage: 7, summary: "Run Icarus Verilog and view real waveforms." },
-  { path: "/ic-library", label: "IC Library", icon: Cpu, stage: 6, summary: "7400-series chips with their pin layouts." },
+  { path: "/ic-library", label: "IC Library", icon: Cpu, stage: 6, ready: true, summary: "7400-series chips with their pin layouts." },
   { path: "/projects", label: "Projects", icon: FolderOpen, stage: 9, summary: "Save, open, rename and delete circuits." },
   { path: "/docs", label: "Docs and Settings", icon: BookOpen, stage: 10, summary: "How LogicForge works and what it does not do yet." },
 ];
