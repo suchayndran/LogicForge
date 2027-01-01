@@ -11,8 +11,13 @@ const output = (id: string, label: string, x: number, y: number): LfNode =>
   ({ id, type: "output", position: { x, y }, data: { kind: "output", label } });
 const gate = (id: string, g: GateName, x: number, y: number): LfNode =>
   ({ id, type: "gate", position: { x, y }, data: { kind: "gate", label: g, gate: g, inputCount: isSingleInput(g) ? 1 : 2 } });
+const chip = (id: string, label: string, part: string, x: number, y: number): LfNode =>
+  ({ id, type: "ic", position: { x, y }, data: { kind: "ic", label, part } });
 const wire = (source: string, target: string, port = 0): Edge =>
   ({ id: `e_${source}_${target}_${port}`, source, sourceHandle: "out", target, targetHandle: `in-${port}` });
+/** A wire that starts or ends on a numbered chip pin. */
+const pinWire = (source: string, sourceHandle: string, target: string, targetHandle: string): Edge =>
+  ({ id: `e_${source}_${sourceHandle}_${target}_${targetHandle}`, source, sourceHandle, target, targetHandle });
 
 export const PRESETS: Record<string, () => Preset> = {
   "Half adder": () => ({
@@ -51,5 +56,16 @@ export const PRESETS: Record<string, () => Preset> = {
   "XOR gate": () => ({
     nodes: [input("n1", "A", 20), input("n2", "B", 140), gate("n3", "XOR", 220, 70), output("n4", "Y", 420, 70)],
     edges: [wire("n1", "n3", 0), wire("n2", "n3", 1), wire("n3", "n4")],
+  }),
+  "Half adder from chips (7486 + 7408)": () => ({
+    nodes: [
+      input("n1", "A", 90), input("n2", "B", 170),
+      chip("n3", "U1", "7486", 250, 0), chip("n4", "U2", "7408", 250, 260),
+      output("n5", "SUM", 520, 60), output("n6", "CARRY", 520, 320),
+    ],
+    edges: [
+      pinWire("n1", "out", "n3", "in-1"), pinWire("n2", "out", "n3", "in-2"), pinWire("n3", "out-1Y", "n5", "in-0"),
+      pinWire("n1", "out", "n4", "in-1"), pinWire("n2", "out", "n4", "in-2"), pinWire("n4", "out-1Y", "n6", "in-0"),
+    ],
   }),
 };
