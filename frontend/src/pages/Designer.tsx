@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, addEdge,
   applyEdgeChanges, applyNodeChanges, useReactFlow,
@@ -13,6 +14,7 @@ import {
 } from "../circuit/model";
 import { canRedo, canUndo, checkpoint, initHistory, redo, setPresent, undo, type History } from "../circuit/history";
 import { PRESETS, type Preset } from "../circuit/presets";
+import { useIcLibrary } from "../circuit/useIcLibrary";
 import { DesignerContext, nodeTypes, type DesignerApi } from "../components/nodes";
 import ResultsPanel, { type GeneratedFiles } from "../components/ResultsPanel";
 
@@ -25,6 +27,9 @@ function Editor() {
   const { nodes, edges } = hist.present;
   const flow = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
+  const chips = useIcLibrary();
+  const [params, setParams] = useSearchParams();
+  const handledAdd = useRef(false);
 
   const [issues, setIssues] = useState<Issue[] | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -62,7 +67,12 @@ function Editor() {
     const to = nodes.find((n) => n.id === target);
     if (!from || !to || from.data.kind === "output" || to.data.kind === "input") return false;
     if (edges.some((e) => e.target === target && e.targetHandle === targetHandle)) return false; // one wire per input
-    return !wouldCreateLoop(edges, source, target);
+    // A chip holds several separate gates, so a chip-to-chip wire is not always a loop.
+    // Loops through chips are caught by the backend check instead.
+    const isChip = (id: string) => nodes.find((n) => n.id === id)?.data.kind === "ic";
+    if (isChip(source) || isChip(target)) return true;
+    const plain = edges.filter((e) => !isChip(e.source) && !isChip(e.target));
+    return !wouldCreateLoop(plain, source, target);
   }, [nodes, edges]);
 
   const update = useCallback((id: string, patch: Partial<LfData>, withCheckpoint = false) => {
@@ -84,6 +94,15 @@ function Editor() {
       : { x: 100, y: 100 });
     mutate((p) => ({ ...p, nodes: [...p.nodes, makeNode(freshId(p.nodes), spec, position, p.nodes)] }), true);
   }, [flow, mutate]);
+
+  // "Place in the designer" on the chip page arrives here as /designer?add=7400.
+  useEffect(() => {
+    const part = params.get("add");
+    if (!part || handledAdd.current || !chips.byPart[part]) return;
+    handledAdd.current = true;
+    addNode({ kind: "ic", part });
+    setParams({}, { replace: true });
+  }, [params, chips.byPart, addNode, setParams]);
 
   const deleteSelected = useCallback(() => {
     mutate((p) => {
@@ -153,8 +172,8 @@ function Editor() {
   }, [table, currentRow]);
 
   const designerApi: DesignerApi = useMemo(
-    () => ({ update, checkpoint: checkpointNow, outputValues }),
-    [update, checkpointNow, outputValues],
+    () => ({ update, checkpoint: checkpointNow, outputValues, ics: chips.byPart }),
+    [update, checkpointNow, outputValues, chips.byPart],
   );
 
   const onDrop = (event: React.DragEvent) => {
@@ -185,6 +204,12 @@ function Editor() {
             {GATES.map((g) => paletteButton(g.type, { kind: "gate", gate: g.type }))}
             {paletteButton("OUTPUT", { kind: "output" })}
           </div>
+          <select aria-label="Add a chip" value="" disabled={chips.list.length === 0}
+                  onChange={(e) => { if (e.target.value) addNode({ kind: "ic", part: e.target.value }); }}
+                  className="rounded border border-ink-500 bg-ink-900 px-2 py-1.5 text-sm text-ink-100 disabled:opacity-40">
+            <option value="">{chips.loading ? "Chips (loading…)" : chips.list.length ? "Add a chip…" : "Chips (unavailable)"}</option>
+            {chips.list.map((c) => <option key={c.part} value={c.part}>{c.part} {c.name}</option>)}
+          </select>
         </div>
         <div className="flex flex-wrap items-center gap-2 pb-2" role="toolbar" aria-label="Actions">
           <button type="button" className={toolButton} disabled={!canUndo(hist)} onClick={() => setHist(undo)}>
