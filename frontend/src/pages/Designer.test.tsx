@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { CHIPS } from "../testFixtures";
 import Designer from "./Designer";
 
 const table = {
@@ -7,18 +8,20 @@ const table = {
   rows: [[0, 0, 0, 0], [0, 1, 1, 0], [1, 0, 1, 0], [1, 1, 0, 1]].map((r) => ({ inputs: r.slice(0, 2), outputs: r.slice(2) })),
 };
 
-beforeEach(() => {
+function mockBackend() {
   globalThis.fetch = vi.fn(async (url: string) => {
-    const body = url.includes("validate") ? { valid: true, issues: [] }
+    const body = url.includes("ic-library") ? CHIPS
+      : url.includes("validate") ? { valid: true, issues: [] }
       : url.includes("truth-table") ? table
       : url.includes("testbench") ? { filename: "logicforge_tb.v", code: "// tb" }
       : { filename: "logicforge.v", code: "module logicforge();" };
     return { ok: true, status: 200, json: async () => body } as Response;
   }) as unknown as typeof fetch;
-});
+}
+beforeEach(mockBackend);
 
-function renderDesigner() {
-  return render(<MemoryRouter><Designer /></MemoryRouter>);
+function renderDesigner(path = "/designer") {
+  return render(<MemoryRouter initialEntries={[path]}><Designer /></MemoryRouter>);
 }
 
 test("shows the palette, the example circuit and the live truth table", async () => {
@@ -60,11 +63,39 @@ test("Generate shows the Verilog", async () => {
 });
 
 test("backend problems are shown to the user", async () => {
-  globalThis.fetch = vi.fn(async () => ({
+  globalThis.fetch = vi.fn(async (url: string) => ({
     ok: true, status: 200,
-    json: async () => ({ valid: false, issues: [{ code: "disconnected_input", message: "Input 2 of gate 'gate_n4' is not connected." }] }),
+    json: async () => (url.includes("ic-library") ? CHIPS
+      : { valid: false, issues: [{ code: "disconnected_input", message: "Input 2 of gate 'gate_n4' is not connected." }] }),
   } as Response)) as unknown as typeof fetch;
   renderDesigner();
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("not connected"));
   expect(screen.getByRole("button", { name: /Generate/ })).toBeDisabled();
+});
+
+test("a chip chosen from the menu appears with its pins", async () => {
+  renderDesigner();
+  const menu = screen.getByLabelText("Add a chip");
+  await waitFor(() => expect(menu).toBeEnabled());
+  fireEvent.change(menu, { target: { value: "7400" } });
+  expect(await screen.findByText(/U1 · 7400/)).toBeInTheDocument();
+  expect(screen.getByText("3 1Y")).toBeInTheDocument(); // pin 3 is gate 1's output, drawn on the left
+  expect(screen.getByText("4Y 11")).toBeInTheDocument(); // pin 11 is gate 4's output, drawn on the right
+  expect(screen.getByText("7 GND")).toBeInTheDocument();
+});
+
+test("the chip page link adds the chip once", async () => {
+  renderDesigner("/designer?add=7408");
+  expect(await screen.findByText(/U1 · 7408/)).toBeInTheDocument();
+  expect(screen.getAllByText(/· 7408/)).toHaveLength(1);
+});
+
+test("the example with chips sends chip pins to the backend", async () => {
+  renderDesigner();
+  fireEvent.change(screen.getByLabelText("Example"), { target: { value: "Half adder from chips (7486 + 7408)" } });
+  await waitFor(() => {
+    const calls = (globalThis.fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls;
+    const bodies = calls.filter(([u]) => u.includes("validate")).map(([, init]) => String(init?.body));
+    expect(bodies.some((b) => b.includes('"ics":[{"id":"U1","part":"7486","inputs":{"1":"A","2":"B"}}'))).toBe(true);
+  });
 });
